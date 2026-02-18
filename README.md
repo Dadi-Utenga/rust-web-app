@@ -8,13 +8,13 @@ A production-ready authentication API built with Rust, featuring JWT authenticat
 - **Role-Based Access Control**: USER and ADMIN roles
 - **Secure Password Storage**: Argon2id hashing
 - **Rate Limiting**: Configurable per-IP rate limiting
-- **Email Verification**: Token-based email verification flow
 - **Password Reset**: Secure password reset with expiring tokens
 - **Session Management**: Track and revoke active sessions
 - **Soft Delete**: Users are soft-deleted, not permanently removed
 - **OpenAPI Documentation**: Auto-generated Swagger UI
 - **Structured Logging**: JSON-formatted logs for production
 - **Docker Ready**: Multi-stage Dockerfile and docker-compose
+- **SQLite Database**: Simple file-based database (no external server required)
 
 ## Tech Stack
 
@@ -22,7 +22,7 @@ A production-ready authentication API built with Rust, featuring JWT authenticat
 |-----------|------------|
 | Framework | Axum 0.7 |
 | Runtime | Tokio |
-| Database | PostgreSQL |
+| Database | SQLite |
 | Query Layer | SQLx |
 | Auth | JWT (jsonwebtoken) |
 | Password Hashing | Argon2 |
@@ -63,42 +63,34 @@ src/
 ### Prerequisites
 
 - Rust 1.75+
-- PostgreSQL 14+
 - Docker (optional)
 
-### Using Docker Compose (Recommended)
+### Manual Setup
 
 ```bash
-# Clone the repository
+# 1. Clone the repository
 git clone <repository-url>
 cd rust-web-app
 
-# Start services
-docker-compose up -d
+# 2. Configure environment
+cp .env.example .env
+# Edit .env with your settings (DATABASE_URL defaults to sqlite:./data.db)
+
+# 3. Build and run (migrations run automatically on startup)
+cargo run
 
 # API is available at http://localhost:3000
 # Swagger UI at http://localhost:3000/swagger-ui
 ```
 
-### Manual Setup
+### Using Docker Compose
 
 ```bash
-# 1. Install dependencies
-cargo build
+# Start services
+docker-compose up -d
 
-# 2. Setup PostgreSQL database
-createdb auth_db
-
-# 3. Configure environment
-cp .env.example .env
-# Edit .env with your settings
-
-# 4. Run migrations
-cargo install sqlx-cli
-sqlx migrate run
-
-# 5. Start the server
-cargo run
+# API is available at http://localhost:3000
+# Swagger UI at http://localhost:3000/swagger-ui
 ```
 
 ## API Endpoints
@@ -148,7 +140,7 @@ cargo run
 |----------|-------------|---------|
 | `HOST` | Server host | `0.0.0.0` |
 | `PORT` | Server port | `3000` |
-| `DATABASE_URL` | PostgreSQL connection string | Required |
+| `DATABASE_URL` | SQLite connection string | Required (e.g., `sqlite:./data.db`) |
 | `JWT_SECRET` | JWT signing secret (min 32 chars) | Required |
 | `JWT_ACCESS_TOKEN_EXPIRES_IN` | Access token TTL | `15m` |
 | `JWT_REFRESH_TOKEN_EXPIRES_IN` | Refresh token TTL | `7d` |

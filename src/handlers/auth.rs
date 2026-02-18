@@ -216,7 +216,7 @@ pub async fn refresh_token(
     let claims = JwtService::validate_refresh_token(&payload.refresh_token)?;
 
     // Check if token exists and is not revoked in DB
-    let stored_token = TokenRepository::find_valid_refresh_token(&pool, &payload.refresh_token)
+    let _stored_token = TokenRepository::find_valid_refresh_token(&pool, &payload.refresh_token)
         .await?
         .ok_or(AppError::TokenRevoked)?;
 
@@ -255,7 +255,7 @@ pub async fn refresh_token(
 )]
 pub async fn logout(
     State(pool): State<SqlitePool>,
-    auth_user: AuthUser,
+    _auth_user: AuthUser,
     Json(payload): Json<LogoutRequest>,
 ) -> AppResult<Json<MessageResponse>> {
     // If refresh token provided, revoke it
@@ -409,12 +409,12 @@ pub async fn reset_password(
     Ok(Json(MessageResponse::new("Password reset successfully. Please login with your new password.")))
 }
 
-/// Resend email verification
+/// Resend email verification (disabled - users are auto-verified)
 #[utoipa::path(
     post,
     path = "/api/auth/resend-verification",
     responses(
-        (status = 200, description = "Verification email sent", body = MessageResponse),
+        (status = 200, description = "Verification status", body = MessageResponse),
     ),
     tag = "Authentication",
     security(("bearer_auth" = []))
@@ -428,24 +428,21 @@ pub async fn resend_verification(
         .await?
         .ok_or(AppError::UserNotFound)?;
 
-    // Check if already verified
+    // Email verification is disabled - all users are auto-verified
     if user.email_verified {
         return Ok(Json(MessageResponse::new("Email is already verified")));
     }
 
-    // Generate new verification token
-    let verification_token = generate_email_verification_token();
-    UserRepository::set_email_verification_token(&pool, user.id, &verification_token).await?;
-
-    // TODO: Send verification email
+    // Auto-verify the user since email verification is disabled
+    UserRepository::verify_email(&pool, user.id).await?;
+    
     tracing::info!(
         user_id = %user.id,
         email = %user.email,
-        "Verification email resent, token: {}",
-        verification_token
+        "User auto-verified (email verification disabled)"
     );
 
-    Ok(Json(MessageResponse::new("Verification email sent")))
+    Ok(Json(MessageResponse::new("Email verified (verification is disabled)")))
 }
 
 /// Change password (requires current password)

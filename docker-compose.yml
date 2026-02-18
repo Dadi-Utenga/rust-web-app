@@ -11,57 +11,20 @@ services:
     environment:
       - HOST=0.0.0.0
       - PORT=3000
-      - DATABASE_URL=postgres://postgres:postgres@db:5432/auth_db
+      - DATABASE_URL=sqlite:/app/data/auth.db?mode=rwc
       - JWT_SECRET=${JWT_SECRET:-your-super-secret-jwt-key-change-in-production}
       - JWT_ACCESS_TOKEN_EXPIRES_IN=15m
       - JWT_REFRESH_TOKEN_EXPIRES_IN=7d
       - RUST_LOG=info
       - CORS_ALLOWED_ORIGINS=http://localhost:3000,http://localhost:5173
-    depends_on:
-      db:
-        condition: service_healthy
-    networks:
-      - auth-network
-    restart: unless-stopped
-
-  db:
-    image: postgres:16-alpine
-    container_name: auth-db
-    ports:
-      - "5432:5432"
-    environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=auth_db
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      - sqlite_data:/app/data
     networks:
       - auth-network
     restart: unless-stopped
-
-  # Optional: pgAdmin for database management
-  pgadmin:
-    image: dpage/pgadmin4:latest
-    container_name: auth-pgadmin
-    ports:
-      - "5050:80"
-    environment:
-      - PGADMIN_DEFAULT_EMAIL=admin@admin.com
-      - PGADMIN_DEFAULT_PASSWORD=admin
-    depends_on:
-      - db
-    networks:
-      - auth-network
-    profiles:
-      - tools
 
 volumes:
-  postgres_data:
+  sqlite_data:
 
 networks:
   auth-network:

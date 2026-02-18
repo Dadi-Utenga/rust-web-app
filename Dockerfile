@@ -22,10 +22,12 @@ RUN touch src/main.rs && cargo build --release
 # Runtime stage
 FROM debian:bookworm-slim
 
-# Install runtime dependencies
+# Install runtime dependencies (SQLite)
 RUN apt-get update && apt-get install -y \
     ca-certificates \
     libssl3 \
+    libsqlite3-0 \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -36,8 +38,9 @@ COPY --from=builder /app/target/release/rust-web-app /app/rust-web-app
 # Copy migrations (for running at startup)
 COPY --from=builder /app/migrations /app/migrations
 
-# Create non-root user
+# Create non-root user and data directory
 RUN useradd -r -s /bin/false appuser && \
+    mkdir -p /app/data && \
     chown -R appuser:appuser /app
 
 USER appuser

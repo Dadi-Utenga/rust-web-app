@@ -139,7 +139,7 @@ impl Default for RateLimitState {
 
 /// Rate limit middleware layer
 pub async fn rate_limit_middleware(
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ConnectInfo(_addr): ConnectInfo<SocketAddr>,
     request: Request<Body>,
     next: Next,
 ) -> Result<Response<Body>, StatusCode> {
