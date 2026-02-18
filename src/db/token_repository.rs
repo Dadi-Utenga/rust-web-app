@@ -1,11 +1,11 @@
 //! Token repository for database operations
 
-use chrono::{DateTime, Utc};
-use sqlx::PgPool;
+use chrono::{DateTime, Duration, Utc};
+use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::errors::AppResult;
-use crate::models::{RefreshToken, SessionInfo, TokenBlacklist};
+use crate::models::{RefreshToken, RefreshTokenRow, SessionInfo};
 
 /// Token repository for database operations
 pub struct TokenRepository;
@@ -13,35 +13,48 @@ pub struct TokenRepository;
 impl TokenRepository {
     /// Store a refresh token
     pub async fn create_refresh_token(
-        pool: &PgPool,
+        pool: &SqlitePool,
         user_id: Uuid,
         token: &str,
         expires_at: DateTime<Utc>,
         ip_address: Option<&str>,
         user_agent: Option<&str>,
     ) -> AppResult<RefreshToken> {
-        let refresh_token = sqlx::query_as::<_, RefreshToken>(
+        let id = Uuid::new_v4();
+        let now = Utc::now();
+        
+        sqlx::query(
             r#"
             INSERT INTO refresh_tokens (id, user_id, token, expires_at, revoked, ip_address, user_agent, created_at)
-            VALUES ($1, $2, $3, $4, false, $5, $6, NOW())
-            RETURNING *
+            VALUES ($1, $2, $3, $4, 0, $5, $6, $7)
             "#,
         )
-        .bind(Uuid::new_v4())
-        .bind(user_id)
+        .bind(id.to_string())
+        .bind(user_id.to_string())
         .bind(token)
         .bind(expires_at)
         .bind(ip_address)
         .bind(user_agent)
-        .fetch_one(pool)
+        .bind(now)
+        .execute(pool)
         .await?;
 
-        Ok(refresh_token)
+        Ok(RefreshToken {
+            id,
+            user_id,
+            token: token.to_string(),
+            expires_at,
+            revoked: false,
+            revoked_at: None,
+            created_at: now,
+            ip_address: ip_address.map(String::from),
+            user_agent: user_agent.map(String::from),
+        })
     }
 
     /// Find refresh token by token string
-    pub async fn find_refresh_token(pool: &PgPool, token: &str) -> AppResult<Option<RefreshToken>> {
-        let refresh_token = sqlx::query_as::<_, RefreshToken>(
+    pub async fn find_refresh_token(pool: &SqlitePool, token: &str) -> AppResult<Option<RefreshToken>> {
+        let row = sqlx::query_as::<_, RefreshTokenRow>(
             r#"
             SELECT * FROM refresh_tokens
             WHERE token = $1
@@ -51,39 +64,51 @@ impl TokenRepository {
         .fetch_optional(pool)
         .await?;
 
-        Ok(refresh_token)
+        match row {
+            Some(r) => Ok(Some(RefreshToken::try_from(r).map_err(|e| crate::errors::AppError::Internal(e))?)),
+            None => Ok(None),
+        }
     }
 
     /// Find valid (not expired, not revoked) refresh token
     pub async fn find_valid_refresh_token(
-        pool: &PgPool,
+        pool: &SqlitePool,
         token: &str,
     ) -> AppResult<Option<RefreshToken>> {
-        let refresh_token = sqlx::query_as::<_, RefreshToken>(
+        let now = Utc::now();
+        
+        let row = sqlx::query_as::<_, RefreshTokenRow>(
             r#"
             SELECT * FROM refresh_tokens
             WHERE token = $1 
-                AND revoked = false 
-                AND expires_at > NOW()
+                AND revoked = 0 
+                AND expires_at > $2
             "#,
         )
         .bind(token)
+        .bind(now)
         .fetch_optional(pool)
         .await?;
 
-        Ok(refresh_token)
+        match row {
+            Some(r) => Ok(Some(RefreshToken::try_from(r).map_err(|e| crate::errors::AppError::Internal(e))?)),
+            None => Ok(None),
+        }
     }
 
     /// Revoke a refresh token
-    pub async fn revoke_refresh_token(pool: &PgPool, token: &str) -> AppResult<()> {
+    pub async fn revoke_refresh_token(pool: &SqlitePool, token: &str) -> AppResult<()> {
+        let now = Utc::now();
+        
         sqlx::query(
             r#"
             UPDATE refresh_tokens
-            SET revoked = true, revoked_at = NOW()
+            SET revoked = 1, revoked_at = $2
             WHERE token = $1
             "#,
         )
         .bind(token)
+        .bind(now)
         .execute(pool)
         .await?;
 
@@ -91,15 +116,18 @@ impl TokenRepository {
     }
 
     /// Revoke all refresh tokens for a user
-    pub async fn revoke_all_user_tokens(pool: &PgPool, user_id: Uuid) -> AppResult<u64> {
+    pub async fn revoke_all_user_tokens(pool: &SqlitePool, user_id: Uuid) -> AppResult<u64> {
+        let now = Utc::now();
+        
         let result = sqlx::query(
             r#"
             UPDATE refresh_tokens
-            SET revoked = true, revoked_at = NOW()
-            WHERE user_id = $1 AND revoked = false
+            SET revoked = 1, revoked_at = $2
+            WHERE user_id = $1 AND revoked = 0
             "#,
         )
-        .bind(user_id)
+        .bind(user_id.to_string())
+        .bind(now)
         .execute(pool)
         .await?;
 
@@ -107,16 +135,19 @@ impl TokenRepository {
     }
 
     /// Revoke a specific token by ID
-    pub async fn revoke_token_by_id(pool: &PgPool, id: Uuid, user_id: Uuid) -> AppResult<bool> {
+    pub async fn revoke_token_by_id(pool: &SqlitePool, id: Uuid, user_id: Uuid) -> AppResult<bool> {
+        let now = Utc::now();
+        
         let result = sqlx::query(
             r#"
             UPDATE refresh_tokens
-            SET revoked = true, revoked_at = NOW()
+            SET revoked = 1, revoked_at = $3
             WHERE id = $1 AND user_id = $2
             "#,
         )
-        .bind(id)
-        .bind(user_id)
+        .bind(id.to_string())
+        .bind(user_id.to_string())
+        .bind(now)
         .execute(pool)
         .await?;
 
@@ -124,31 +155,42 @@ impl TokenRepository {
     }
 
     /// Get active sessions for a user
-    pub async fn get_user_sessions(pool: &PgPool, user_id: Uuid) -> AppResult<Vec<RefreshToken>> {
-        let tokens = sqlx::query_as::<_, RefreshToken>(
+    pub async fn get_user_sessions(pool: &SqlitePool, user_id: Uuid) -> AppResult<Vec<RefreshToken>> {
+        let now = Utc::now();
+        
+        let rows = sqlx::query_as::<_, RefreshTokenRow>(
             r#"
             SELECT * FROM refresh_tokens
             WHERE user_id = $1 
-                AND revoked = false 
-                AND expires_at > NOW()
+                AND revoked = 0 
+                AND expires_at > $2
             ORDER BY created_at DESC
             "#,
         )
-        .bind(user_id)
+        .bind(user_id.to_string())
+        .bind(now)
         .fetch_all(pool)
         .await?;
+
+        let tokens = rows
+            .into_iter()
+            .filter_map(|r| RefreshToken::try_from(r).ok())
+            .collect();
 
         Ok(tokens)
     }
 
     /// Clean up expired tokens
-    pub async fn cleanup_expired_tokens(pool: &PgPool) -> AppResult<u64> {
+    pub async fn cleanup_expired_tokens(pool: &SqlitePool) -> AppResult<u64> {
+        let cutoff = Utc::now() - Duration::days(30);
+        
         let result = sqlx::query(
             r#"
             DELETE FROM refresh_tokens
-            WHERE expires_at < NOW() - INTERVAL '30 days'
+            WHERE expires_at < $1
             "#,
         )
+        .bind(cutoff)
         .execute(pool)
         .await?;
 
@@ -157,22 +199,25 @@ impl TokenRepository {
 
     /// Add token to blacklist
     pub async fn blacklist_token(
-        pool: &PgPool,
+        pool: &SqlitePool,
         token_jti: &str,
         user_id: Uuid,
         expires_at: DateTime<Utc>,
         reason: Option<&str>,
     ) -> AppResult<()> {
+        let id = Uuid::new_v4();
+        let now = Utc::now();
+        
         sqlx::query(
             r#"
-            INSERT INTO token_blacklist (id, token_jti, user_id, blacklisted_at, expires_at, reason)
-            VALUES ($1, $2, $3, NOW(), $4, $5)
-            ON CONFLICT (token_jti) DO NOTHING
+            INSERT OR IGNORE INTO token_blacklist (id, token_jti, user_id, blacklisted_at, expires_at, reason)
+            VALUES ($1, $2, $3, $4, $5, $6)
             "#,
         )
-        .bind(Uuid::new_v4())
+        .bind(id.to_string())
         .bind(token_jti)
-        .bind(user_id)
+        .bind(user_id.to_string())
+        .bind(now)
         .bind(expires_at)
         .bind(reason)
         .execute(pool)
@@ -182,30 +227,34 @@ impl TokenRepository {
     }
 
     /// Check if token is blacklisted
-    pub async fn is_token_blacklisted(pool: &PgPool, token_jti: &str) -> AppResult<bool> {
-        let exists: (bool,) = sqlx::query_as(
+    pub async fn is_token_blacklisted(pool: &SqlitePool, token_jti: &str) -> AppResult<bool> {
+        let now = Utc::now();
+        
+        let count: (i64,) = sqlx::query_as(
             r#"
-            SELECT EXISTS(
-                SELECT 1 FROM token_blacklist 
-                WHERE token_jti = $1 AND expires_at > NOW()
-            )
+            SELECT COUNT(*) FROM token_blacklist 
+            WHERE token_jti = $1 AND expires_at > $2
             "#,
         )
         .bind(token_jti)
+        .bind(now)
         .fetch_one(pool)
         .await?;
 
-        Ok(exists.0)
+        Ok(count.0 > 0)
     }
 
     /// Clean up expired blacklist entries
-    pub async fn cleanup_blacklist(pool: &PgPool) -> AppResult<u64> {
+    pub async fn cleanup_blacklist(pool: &SqlitePool) -> AppResult<u64> {
+        let now = Utc::now();
+        
         let result = sqlx::query(
             r#"
             DELETE FROM token_blacklist
-            WHERE expires_at < NOW()
+            WHERE expires_at < $1
             "#,
         )
+        .bind(now)
         .execute(pool)
         .await?;
 

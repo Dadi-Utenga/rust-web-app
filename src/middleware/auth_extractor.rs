@@ -3,9 +3,9 @@
 use axum::{
     async_trait,
     extract::FromRequestParts,
-    http::{header::AUTHORIZATION, request::Parts, StatusCode},
+    http::{header::AUTHORIZATION, request::Parts},
 };
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 use uuid::Uuid;
 
 use crate::auth::JwtService;
@@ -71,7 +71,7 @@ impl std::ops::Deref for AuthUserFull {
 }
 
 /// State extractor for getting the database pool
-pub struct DbPool(pub PgPool);
+pub struct DbPool(pub SqlitePool);
 
 /// Require admin role
 #[derive(Debug, Clone)]
@@ -148,7 +148,7 @@ pub fn extract_user_agent(parts: &Parts) -> Option<String> {
 }
 
 /// Verify user is active and not deleted (call after AuthUser extraction)
-pub async fn verify_user_active(pool: &PgPool, user_id: Uuid) -> Result<User, AppError> {
+pub async fn verify_user_active(pool: &SqlitePool, user_id: Uuid) -> Result<User, AppError> {
     let user = UserRepository::find_active_by_id(pool, user_id)
         .await?
         .ok_or(AppError::UserNotFound)?;

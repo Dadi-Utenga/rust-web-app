@@ -1,7 +1,7 @@
 //! User handlers
 
 use axum::{extract::State, Json};
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 use validator::Validate;
 
 use crate::db::{TokenRepository, UserRepository};
@@ -21,7 +21,7 @@ use crate::models::{ActiveSessionsResponse, MessageResponse, SessionInfo, Update
     security(("bearer_auth" = []))
 )]
 pub async fn get_current_user(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     auth_user: AuthUser,
 ) -> AppResult<Json<UserResponse>> {
     let user = UserRepository::find_by_id(&pool, auth_user.id)
@@ -46,7 +46,7 @@ pub async fn get_current_user(
     security(("bearer_auth" = []))
 )]
 pub async fn update_current_user(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     auth_user: AuthUser,
     Json(payload): Json<UpdateUserRequest>,
 ) -> AppResult<Json<UserResponse>> {
@@ -84,7 +84,7 @@ pub async fn update_current_user(
     security(("bearer_auth" = []))
 )]
 pub async fn delete_current_user(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     auth_user: AuthUser,
 ) -> AppResult<Json<MessageResponse>> {
     // Soft delete user
@@ -108,7 +108,7 @@ pub async fn delete_current_user(
     security(("bearer_auth" = []))
 )]
 pub async fn get_sessions(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     auth_user: AuthUser,
 ) -> AppResult<Json<ActiveSessionsResponse>> {
     let tokens = TokenRepository::get_user_sessions(&pool, auth_user.id).await?;
@@ -143,7 +143,7 @@ pub async fn get_sessions(
     security(("bearer_auth" = []))
 )]
 pub async fn revoke_session(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     auth_user: AuthUser,
     axum::extract::Path(session_id): axum::extract::Path<uuid::Uuid>,
 ) -> AppResult<Json<MessageResponse>> {

@@ -6,8 +6,22 @@ use sqlx::FromRow;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-/// Refresh token stored in database
+/// Refresh token row from database (raw SQLite data)
 #[derive(Debug, Clone, FromRow)]
+pub struct RefreshTokenRow {
+    pub id: String,
+    pub user_id: String,
+    pub token: String,
+    pub expires_at: DateTime<Utc>,
+    pub revoked: bool,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub ip_address: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+/// Refresh token with typed fields
+#[derive(Debug, Clone)]
 pub struct RefreshToken {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -20,6 +34,24 @@ pub struct RefreshToken {
     pub ip_address: Option<String>,
     /// User agent / device info
     pub user_agent: Option<String>,
+}
+
+impl TryFrom<RefreshTokenRow> for RefreshToken {
+    type Error = String;
+
+    fn try_from(row: RefreshTokenRow) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: Uuid::parse_str(&row.id).map_err(|e| e.to_string())?,
+            user_id: Uuid::parse_str(&row.user_id).map_err(|e| e.to_string())?,
+            token: row.token,
+            expires_at: row.expires_at,
+            revoked: row.revoked,
+            revoked_at: row.revoked_at,
+            created_at: row.created_at,
+            ip_address: row.ip_address,
+            user_agent: row.user_agent,
+        })
+    }
 }
 
 /// JWT claims for access tokens

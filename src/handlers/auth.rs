@@ -6,11 +6,11 @@ use axum::{
     Json,
 };
 use chrono::Utc;
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 use validator::Validate;
 
 use crate::auth::{
-    generate_email_verification_token, generate_password_reset_token, JwtService, PasswordService,
+    generate_password_reset_token, JwtService, PasswordService,
 };
 use crate::db::{TokenRepository, UserRepository};
 use crate::errors::{AppError, AppResult};
@@ -34,7 +34,7 @@ use crate::models::{
     tag = "Authentication"
 )]
 pub async fn register(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     headers: HeaderMap,
     Json(payload): Json<RegisterRequest>,
 ) -> AppResult<(StatusCode, Json<AuthResponse>)> {
@@ -59,7 +59,7 @@ pub async fn register(
     // Hash password
     let password_hash = PasswordService::hash_password(&payload.password)?;
 
-    // Create user
+    // Create user (email_verified is true by default - verification disabled)
     let user = UserRepository::create(
         &pool,
         &payload.email,
@@ -69,16 +69,11 @@ pub async fn register(
     )
     .await?;
 
-    // Generate email verification token
-    let verification_token = generate_email_verification_token();
-    UserRepository::set_email_verification_token(&pool, user.id, &verification_token).await?;
-
-    // TODO: Send verification email (implement email service)
+    // Email verification is disabled - user is already verified
     tracing::info!(
         user_id = %user.id,
         email = %user.email,
-        "User registered, verification token: {}",
-        verification_token
+        "User registered successfully (email verification disabled)"
     );
 
     // Generate tokens
@@ -86,7 +81,6 @@ pub async fn register(
     let (refresh_token, _jti) = JwtService::create_refresh_token(user.id)?;
 
     // Extract client info from headers
-    let parts = axum::http::request::Parts::default();
     let ip_address = headers
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())
@@ -133,7 +127,7 @@ pub async fn register(
     tag = "Authentication"
 )]
 pub async fn login(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     headers: HeaderMap,
     Json(payload): Json<LoginRequest>,
 ) -> AppResult<Json<AuthResponse>> {
@@ -210,7 +204,7 @@ pub async fn login(
     tag = "Authentication"
 )]
 pub async fn refresh_token(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     Json(payload): Json<RefreshTokenRequest>,
 ) -> AppResult<Json<TokenRefreshResponse>> {
     // Validate input
@@ -260,7 +254,7 @@ pub async fn refresh_token(
     security(("bearer_auth" = []))
 )]
 pub async fn logout(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     auth_user: AuthUser,
     Json(payload): Json<LogoutRequest>,
 ) -> AppResult<Json<MessageResponse>> {
@@ -283,7 +277,7 @@ pub async fn logout(
     security(("bearer_auth" = []))
 )]
 pub async fn logout_all(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     auth_user: AuthUser,
 ) -> AppResult<Json<MessageResponse>> {
     let revoked = TokenRepository::revoke_all_user_tokens(&pool, auth_user.id).await?;
@@ -306,7 +300,7 @@ pub async fn logout_all(
     tag = "Authentication"
 )]
 pub async fn verify_email(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     Json(payload): Json<VerifyEmailRequest>,
 ) -> AppResult<Json<MessageResponse>> {
     payload
@@ -343,7 +337,7 @@ pub async fn verify_email(
     tag = "Authentication"
 )]
 pub async fn forgot_password(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     Json(payload): Json<PasswordResetRequest>,
 ) -> AppResult<Json<MessageResponse>> {
     payload
@@ -385,7 +379,7 @@ pub async fn forgot_password(
     tag = "Authentication"
 )]
 pub async fn reset_password(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     Json(payload): Json<PasswordResetConfirmRequest>,
 ) -> AppResult<Json<MessageResponse>> {
     payload
@@ -426,7 +420,7 @@ pub async fn reset_password(
     security(("bearer_auth" = []))
 )]
 pub async fn resend_verification(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     auth_user: AuthUser,
 ) -> AppResult<Json<MessageResponse>> {
     // Get user
@@ -468,7 +462,7 @@ pub async fn resend_verification(
     security(("bearer_auth" = []))
 )]
 pub async fn change_password(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     auth_user: AuthUser,
     Json(payload): Json<ChangePasswordRequest>,
 ) -> AppResult<Json<MessageResponse>> {

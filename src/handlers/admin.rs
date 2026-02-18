@@ -1,7 +1,7 @@
 //! Admin handlers
 
 use axum::{extract::State, Json};
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 
 use crate::db::UserRepository;
 use crate::errors::AppResult;
@@ -21,7 +21,7 @@ use crate::models::{AdminDashboardResponse, RoleCount};
     security(("bearer_auth" = []))
 )]
 pub async fn dashboard(
-    State(pool): State<PgPool>,
+    State(pool): State<SqlitePool>,
     RequireAdmin(_admin_user): RequireAdmin,
 ) -> AppResult<Json<AdminDashboardResponse>> {
     let total_users = UserRepository::count_total(&pool).await?;

@@ -2,7 +2,7 @@
 
 use axum::{extract::State, http::StatusCode, Json};
 use serde::Serialize;
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 use utoipa::ToSchema;
 
 /// Health check response
@@ -23,7 +23,7 @@ pub struct HealthResponse {
     ),
     tag = "Health"
 )]
-pub async fn health_check(State(pool): State<PgPool>) -> (StatusCode, Json<HealthResponse>) {
+pub async fn health_check(State(pool): State<SqlitePool>) -> (StatusCode, Json<HealthResponse>) {
     // Check database connectivity
     let db_status = match sqlx::query("SELECT 1").fetch_one(&pool).await {
         Ok(_) => "connected",
@@ -72,7 +72,7 @@ pub async fn liveness() -> StatusCode {
     ),
     tag = "Health"
 )]
-pub async fn readiness(State(pool): State<PgPool>) -> StatusCode {
+pub async fn readiness(State(pool): State<SqlitePool>) -> StatusCode {
     match sqlx::query("SELECT 1").fetch_one(&pool).await {
         Ok(_) => StatusCode::OK,
         Err(_) => StatusCode::SERVICE_UNAVAILABLE,

@@ -7,9 +7,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 use validator::Validate;
 
-/// User roles for authorization
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
-#[sqlx(type_name = "user_role", rename_all = "lowercase")]
+/// User roles for authorization (stored as TEXT in SQLite)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum UserRole {
     User,
@@ -35,16 +34,54 @@ impl std::str::FromStr for UserRole {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_uppercase().as_str() {
-            "USER" => Ok(Self::User),
-            "ADMIN" => Ok(Self::Admin),
+        match s.to_lowercase().as_str() {
+            "user" => Ok(Self::User),
+            "admin" => Ok(Self::Admin),
             _ => Err(format!("Unknown role: {}", s)),
         }
     }
 }
 
-/// User entity from database
-#[derive(Debug, Clone, FromRow, Serialize, ToSchema)]
+impl UserRole {
+    /// Convert role to database string representation
+    pub fn as_db_str(&self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Admin => "admin",
+        }
+    }
+
+    /// Create from database string
+    pub fn from_db_str(s: &str) -> Result<Self, String> {
+        match s.to_lowercase().as_str() {
+            "user" => Ok(Self::User),
+            "admin" => Ok(Self::Admin),
+            _ => Err(format!("Unknown role: {}", s)),
+        }
+    }
+}
+
+/// User entity from database (raw row)
+#[derive(Debug, Clone, FromRow)]
+pub struct UserRow {
+    pub id: String,
+    pub email: String,
+    pub username: String,
+    pub password_hash: String,
+    pub role: String,
+    pub email_verified: bool,
+    pub email_verification_token: Option<String>,
+    pub email_verification_sent_at: Option<DateTime<Utc>>,
+    pub password_reset_token: Option<String>,
+    pub password_reset_expires_at: Option<DateTime<Utc>>,
+    pub is_active: bool,
+    pub deleted_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// User entity with typed fields
+#[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct User {
     pub id: Uuid,
     pub email: String,
@@ -66,6 +103,29 @@ pub struct User {
     pub deleted_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+impl TryFrom<UserRow> for User {
+    type Error = String;
+
+    fn try_from(row: UserRow) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: Uuid::parse_str(&row.id).map_err(|e| e.to_string())?,
+            email: row.email,
+            username: row.username,
+            password_hash: row.password_hash,
+            role: UserRole::from_db_str(&row.role)?,
+            email_verified: row.email_verified,
+            email_verification_token: row.email_verification_token,
+            email_verification_sent_at: row.email_verification_sent_at,
+            password_reset_token: row.password_reset_token,
+            password_reset_expires_at: row.password_reset_expires_at,
+            is_active: row.is_active,
+            deleted_at: row.deleted_at,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+        })
+    }
 }
 
 /// User registration request

@@ -11,7 +11,6 @@ use axum::{
         Method,
     },
     routing::get,
-    Router,
 };
 use tokio::net::TcpListener;
 use tower_http::{

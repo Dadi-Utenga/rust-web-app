@@ -7,7 +7,7 @@ use axum::{
     routing::{delete, get, patch, post},
     Router,
 };
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 use utoipa::OpenApi;
 use utoipa_swagger_ui::SwaggerUi;
 
@@ -108,18 +108,18 @@ impl utoipa::Modify for SecurityAddon {
 /// Application state shared across handlers
 #[derive(Clone)]
 pub struct AppState {
-    pub pool: PgPool,
+    pub pool: SqlitePool,
     pub rate_limit: RateLimitState,
 }
 
 impl AppState {
-    pub fn new(pool: PgPool, rate_limit: RateLimitState) -> Self {
+    pub fn new(pool: SqlitePool, rate_limit: RateLimitState) -> Self {
         Self { pool, rate_limit }
     }
 }
 
 // Implement FromRef for extracting sub-states
-impl FromRef<AppState> for PgPool {
+impl FromRef<AppState> for SqlitePool {
     fn from_ref(state: &AppState) -> Self {
         state.pool.clone()
     }
